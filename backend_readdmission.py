@@ -1,3 +1,14 @@
+"""
+SISA + BERT Backend on Modal
+==============================
+Architecture:
+  - Dataset split into NUM_SHARDS shards, each shard into NUM_SLICES slices
+  - BERT (distilbert-base-uncased) fine-tuned per shard as a text classifier
+  - Unlearning: identify which shard holds the target encounter_id,
+    retrain that shard from scratch (only on slices that don't contain the ID)
+  - Merkle tree over shard model hashes proves integrity
+"""
+
 import modal
 import os
 import json
@@ -7,6 +18,7 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
+# ── Modal setup ────────────────────────────────────────────────────────────────
 app = modal.App("sisa-bert-diabetic")
 
 VOLUME_NAME = "sisa-model-store"
@@ -27,6 +39,7 @@ image = (
     )
 )
 
+# ── Constants ──────────────────────────────────────────────────────────────────
 NUM_SHARDS = 5
 NUM_SLICES = 4
 MODEL_NAME = "distilbert-base-uncased"
@@ -34,6 +47,7 @@ LABEL2ID = {"NO": 0, ">30": 1, "<30": 2}
 ID2LABEL = {0: "NO", 1: ">30", 2: "<30"}
 MAX_LEN = 128
 
+# ── Feature engineering ────────────────────────────────────────────────────────
 CATEGORICAL_COLS = [
     "race", "gender", "age", "admission_type_id", "discharge_disposition_id",
     "admission_source_id", "payer_code", "medical_specialty",
@@ -51,6 +65,7 @@ NUMERIC_COLS = [
 ]
 
 def row_to_text(row: pd.Series) -> str:
+    """Convert a patient record row into a natural-language text sequence for BERT."""
     parts = []
     for col in CATEGORICAL_COLS:
         val = str(row.get(col, "unknown")).strip()
@@ -73,6 +88,7 @@ def prepare_df(df: pd.DataFrame) -> pd.DataFrame:
     df["text"] = df.apply(row_to_text, axis=1)
     return df[["encounter_id", "text", "label"]]
 
+# ── Merkle tree ────────────────────────────────────────────────────────────────
 def hash_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -93,17 +109,30 @@ def compute_merkle_root(hashes: list) -> str:
         ]
     return layer[0].hex()
 
+def _shard_model_path(store_path: str, shard_id: int) -> str | None:
+    """Return the model weights path for a shard, preferring safetensors over pytorch bin."""
+    safetensors = f"{store_path}/shard_{shard_id}/model.safetensors"
+    pytorch_bin = f"{store_path}/shard_{shard_id}/pytorch_model.bin"
+    if os.path.exists(safetensors):
+        return safetensors
+    if os.path.exists(pytorch_bin):
+        return pytorch_bin
+    return None
+
 def get_merkle_root(store_path: str) -> str:
+    """Hash each shard's model weights file (safetensors or pytorch bin) into a Merkle root."""
     hashes = []
     for s in range(NUM_SHARDS):
-        model_path = f"{store_path}/shard_{s}/pytorch_model.bin"
-        if os.path.exists(model_path):
+        model_path = _shard_model_path(store_path, s)
+        if model_path:
             hashes.append(hash_file(model_path))
         else:
             hashes.append(hashlib.sha256(f"missing_shard_{s}".encode()).hexdigest())
     return compute_merkle_root(hashes)
 
+# ── Core training logic ────────────────────────────────────────────────────────
 def train_shard(shard_id: int, df_shard: pd.DataFrame, store_path: str, epochs: int = 2):
+    """Fine-tune DistilBERT on one shard's data."""
     import torch
     from transformers import (
         DistilBertTokenizerFast,
@@ -120,6 +149,7 @@ def train_shard(shard_id: int, df_shard: pd.DataFrame, store_path: str, epochs: 
 
     tokenizer = DistilBertTokenizerFast.from_pretrained(MODEL_NAME)
 
+    # Train/val split
     if len(df_shard) > 20:
         df_train, df_val = train_test_split(df_shard, test_size=0.15, random_state=42, stratify=df_shard["label"])
     else:
@@ -167,9 +197,10 @@ def train_shard(shard_id: int, df_shard: pd.DataFrame, store_path: str, epochs: 
     trainer.train()
     trainer.save_model(shard_dir)
     tokenizer.save_pretrained(shard_dir)
-    print(f"[Shard {shard_id}] Training complete -> {shard_dir}")
+    print(f"[Shard {shard_id}] Training complete → {shard_dir}")
 
 def predict_with_ensemble(text: str, store_path: str) -> dict:
+    """Run inference across all shards and average probabilities."""
     import torch
     from transformers import DistilBertTokenizerFast, DistilBertForSequenceClassification
 
@@ -197,6 +228,8 @@ def predict_with_ensemble(text: str, store_path: str) -> dict:
         "<30":   round(float(avg[2]) * 100, 2),
     }
 
+# ── Modal endpoints ────────────────────────────────────────────────────────────
+
 @app.function(
     image=image,
     volumes={MOUNT_PATH: volume},
@@ -205,13 +238,20 @@ def predict_with_ensemble(text: str, store_path: str) -> dict:
     memory=8192,
 )
 def train_all_shards():
+    """
+    Initial training: partition dataset into shards × slices, train each shard.
+    Saves shard index map and slice membership to volume.
+    """
     df_raw = pd.read_csv("/model_store/diabetic_data.csv", on_bad_lines="skip", low_memory=False)
     df = prepare_df(df_raw)
-    
+    print(f"Dataset ready: {len(df)} rows, label dist: {df['label'].value_counts().to_dict()}")
+
+    # Shuffle and assign shard IDs
     df = df.sample(frac=1, random_state=42).reset_index(drop=True)
     df["shard_id"] = df.index % NUM_SHARDS
     df["slice_id"] = (df.index // NUM_SHARDS) % NUM_SLICES
 
+    # Save the full index map {encounter_id → (shard_id, slice_id)}
     index_map = {
         int(row["encounter_id"]): {"shard_id": int(row["shard_id"]), "slice_id": int(row["slice_id"])}
         for _, row in df.iterrows()
@@ -219,14 +259,17 @@ def train_all_shards():
     with open(f"{MOUNT_PATH}/index_map.json", "w") as f:
         json.dump(index_map, f)
 
+    # Save per-shard encounter_id lists (for unlearning audit)
     shard_ids_map = {}
     for s in range(NUM_SHARDS):
         shard_ids_map[s] = df[df["shard_id"] == s]["encounter_id"].tolist()
     with open(f"{MOUNT_PATH}/shard_ids_map.json", "w") as f:
         json.dump({str(k): v for k, v in shard_ids_map.items()}, f)
 
+    # Train each shard
     for s in range(NUM_SHARDS):
         df_shard = df[df["shard_id"] == s].reset_index(drop=True)
+        print(f"\n=== Training shard {s} ({len(df_shard)} rows) ===")
         train_shard(s, df_shard, MOUNT_PATH, epochs=2)
 
     root = get_merkle_root(MOUNT_PATH)
@@ -234,7 +277,9 @@ def train_all_shards():
         f.write(root)
 
     volume.commit()
+    print(f"\nAll shards trained. Merkle root: {root}")
     return {"status": "ok", "merkle_root": root, "num_shards": NUM_SHARDS}
+
 
 @app.function(
     image=image,
@@ -244,6 +289,10 @@ def train_all_shards():
     memory=8192,
 )
 def classify(csv_b64: str) -> dict:
+    """
+    Classify one or more patient records from a base64-encoded CSV.
+    Returns per-record probabilities for NO / >30 / <30.
+    """
     import base64
     import io
 
@@ -262,6 +311,7 @@ def classify(csv_b64: str) -> dict:
 
     return {"status": "ok", "predictions": results}
 
+
 @app.function(
     image=image,
     volumes={MOUNT_PATH: volume},
@@ -270,6 +320,14 @@ def classify(csv_b64: str) -> dict:
     memory=8192,
 )
 def unlearn(encounter_ids: list) -> dict:
+    """
+    SISA Unlearning:
+    1. Look up which shard each encounter_id belongs to
+    2. Remove the encounter_id(s) from the shard's data
+    3. Retrain that shard from scratch on remaining data
+    4. Update index_map, shard_ids_map, Merkle root
+    """
+    # Load index map
     index_map_path = f"{MOUNT_PATH}/index_map.json"
     if not os.path.exists(index_map_path):
         return {"status": "error", "message": "Model not trained yet. Run /train first."}
@@ -280,6 +338,7 @@ def unlearn(encounter_ids: list) -> dict:
     with open(f"{MOUNT_PATH}/shard_ids_map.json") as f:
         shard_ids_map = {int(k): v for k, v in json.load(f).items()}
 
+    # Figure out which shards are affected
     shards_to_retrain = set()
     not_found = []
     for eid in encounter_ids:
@@ -293,19 +352,23 @@ def unlearn(encounter_ids: list) -> dict:
     if not shards_to_retrain and not_found:
         return {"status": "error", "message": f"Encounter IDs not found: {not_found}"}
 
+    # Remove from shard_ids_map
     encounter_ids_int = [int(e) for e in encounter_ids]
     for s in shards_to_retrain:
         shard_ids_map[s] = [eid for eid in shard_ids_map[s] if eid not in encounter_ids_int]
 
+    # Reload original dataset to get texts/labels for remaining records
     df_raw = pd.read_csv("/model_store/diabetic_data.csv", on_bad_lines="skip", low_memory=False)
     df_full = prepare_df(df_raw)
 
+    # Retrain each affected shard
     for s in shards_to_retrain:
         remaining_ids = set(shard_ids_map[s])
         df_shard = df_full[df_full["encounter_id"].isin(remaining_ids)].reset_index(drop=True)
+        print(f"[Unlearn] Retraining shard {s} on {len(df_shard)} records (removed {encounter_ids})")
 
         if len(df_shard) < 5:
-            pass
+            print(f"[Unlearn] Shard {s} too small to retrain, skipping model update.")
         else:
             import shutil
             shard_dir = f"{MOUNT_PATH}/shard_{s}"
@@ -313,11 +376,13 @@ def unlearn(encounter_ids: list) -> dict:
                 shutil.rmtree(shard_dir)
             train_shard(s, df_shard, MOUNT_PATH, epochs=2)
 
+    # Persist updated maps
     with open(index_map_path, "w") as f:
         json.dump(index_map, f)
     with open(f"{MOUNT_PATH}/shard_ids_map.json", "w") as f:
         json.dump({str(k): v for k, v in shard_ids_map.items()}, f)
 
+    # Recompute Merkle root
     new_root = get_merkle_root(MOUNT_PATH)
     with open(f"{MOUNT_PATH}/merkle_root.txt", "w") as f:
         f.write(new_root)
@@ -333,13 +398,15 @@ def unlearn(encounter_ids: list) -> dict:
         "remaining_records_in_shards": {str(s): len(shard_ids_map[s]) for s in shards_to_retrain},
     }
 
+
 @app.function(
     image=image,
     volumes={MOUNT_PATH: volume},
     timeout=30,
 )
 def get_status() -> dict:
-    root_path = f"{MOUNT_PATH}/merkle_root.txt"
+    """Return current Merkle root and training status."""
+    root_path  = f"{MOUNT_PATH}/merkle_root.txt"
     index_path = f"{MOUNT_PATH}/index_map.json"
 
     if not os.path.exists(root_path):
@@ -355,8 +422,8 @@ def get_status() -> dict:
 
     shard_status = {}
     for s in range(NUM_SHARDS):
-        model_path = f"{MOUNT_PATH}/shard_{s}/pytorch_model.bin"
-        shard_status[f"shard_{s}"] = "trained" if os.path.exists(model_path) else "missing"
+        model_path = _shard_model_path(MOUNT_PATH, s)
+        shard_status[f"shard_{s}"] = "trained" if model_path else "missing"
 
     return {
         "status": "trained",
@@ -364,6 +431,55 @@ def get_status() -> dict:
         "total_records": total,
         "shard_status": shard_status,
     }
+
+
+# ── Web endpoints (FastAPI on Modal) ──────────────────────────────────────────
+
+@app.function(
+    image=image,
+    volumes={MOUNT_PATH: volume},
+    gpu="T4",
+    timeout=120,
+    memory=8192,
+)
+@modal.fastapi_endpoint(method="POST", label="sisa-classify")
+def classify_endpoint(body: dict) -> dict:
+    return classify.local(body["csv_b64"])
+
+
+@app.function(
+    image=image,
+    volumes={MOUNT_PATH: volume},
+    gpu="T4",
+    timeout=3600,
+    memory=8192,
+)
+@modal.fastapi_endpoint(method="POST", label="sisa-unlearn")
+def unlearn_endpoint(body: dict) -> dict:
+    return unlearn.local(body["encounter_ids"])
+
+
+@app.function(
+    image=image,
+    volumes={MOUNT_PATH: volume},
+    timeout=30,
+)
+@modal.fastapi_endpoint(method="GET", label="sisa-status")
+def status_endpoint() -> dict:
+    return get_status.local()
+
+
+@app.function(
+    image=image,
+    volumes={MOUNT_PATH: volume},
+    gpu="T4",
+    timeout=3600,
+    memory=8192,
+)
+@modal.fastapi_endpoint(method="POST", label="sisa-train")
+def train_endpoint(body: dict = {}) -> dict:
+    return train_all_shards.local()
+
 
 @app.function(
     image=image,
@@ -379,57 +495,25 @@ def verify_endpoint(body: dict) -> dict:
         int(body["shard_id"]),
     )
 
-@app.function(
-    image=image,
-    volumes={MOUNT_PATH: volume},
-    gpu="T4",
-    timeout=120,
-    memory=8192,
-)
-@modal.fastapi_endpoint(method="POST", label="sisa-classify")
-def classify_endpoint(body: dict) -> dict:
-    return classify.local(body["csv_b64"])
 
-@app.function(
-    image=image,
-    volumes={MOUNT_PATH: volume},
-    gpu="T4",
-    timeout=3600,
-    memory=8192,
-)
-@modal.fastapi_endpoint(method="POST", label="sisa-unlearn")
-def unlearn_endpoint(body: dict) -> dict:
-    return unlearn.local(body["encounter_ids"])
-
-@app.function(
-    image=image,
-    volumes={MOUNT_PATH: volume},
-    timeout=30,
-)
-@modal.fastapi_endpoint(method="GET", label="sisa-status")
-def status_endpoint() -> dict:
-    return get_status.local()
-
-@app.function(
-    image=image,
-    volumes={MOUNT_PATH: volume},
-    gpu="T4",
-    timeout=3600,
-    memory=8192,
-)
-@modal.fastapi_endpoint(method="POST", label="sisa-train")
-def train_endpoint(body: dict = {}) -> dict:
-    return train_all_shards.local()
-
+# ── Local entrypoint for initial setup ────────────────────────────────────────
 @app.local_entrypoint()
 def main():
+    """
+    Upload the dataset to the Modal volume then kick off training.
+    Run: modal run modal_backend.py
+    """
+    print("Uploading diabetic_data.csv to Modal volume...")
     try:
         with volume.batch_upload() as batch:
             batch.put_file("diabetic_data.csv", "/diabetic_data.csv")
+        print("Upload complete. Starting training...")
     except FileExistsError:
-        pass
-        
+        print("Dataset already exists in volume. Skipping upload. Starting training...")
+
     result = train_all_shards.remote()
+    print("Training result:", result)
+
 
 @app.function(
     image=image,
@@ -439,6 +523,21 @@ def main():
     memory=8192,
 )
 def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
+    """
+    Loss-based Membership Inference Attack (MIA) to formally verify unlearning.
+
+    Logic:
+      - 'member_loss'  : avg loss of the retrained shard on records still IN it
+                         (should be LOW — model learned these)
+      - 'target_loss'  : loss of the retrained shard on the unlearned record
+                         (should be HIGH — model should treat it as unseen)
+      - 'holdout_loss' : avg loss on records from OTHER shards (never seen by this shard)
+                         (baseline for "what an unseen record looks like")
+
+    Verdict:
+      target_loss ≈ holdout_loss  →  FORGOTTEN  
+      target_loss ≈ member_loss   →  RETAINED   
+    """
     import torch
     from transformers import DistilBertTokenizerFast, DistilBertForSequenceClassification
 
@@ -446,6 +545,7 @@ def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
     if not os.path.exists(f"{shard_dir}/config.json"):
         return {"status": "error", "message": f"Shard {shard_id} model not found."}
 
+    # ── Load shard model ────────────────────────────────────────────────────────
     tokenizer = DistilBertTokenizerFast.from_pretrained(shard_dir)
     model = DistilBertForSequenceClassification.from_pretrained(shard_dir)
     model.eval()
@@ -460,14 +560,17 @@ def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
             loss = model(**inputs, labels=label_tensor).loss
         return loss.item()
 
+    # ── Load full dataset ───────────────────────────────────────────────────────
     df_raw = pd.read_csv("/model_store/diabetic_data.csv", on_bad_lines="skip", low_memory=False)
     df_full = prepare_df(df_raw)
 
+    # ── Load current index map (target_id is already removed from it) ──────────
     with open(f"{MOUNT_PATH}/index_map.json") as f:
         index_map = json.load(f)
     with open(f"{MOUNT_PATH}/shard_ids_map.json") as f:
         shard_ids_map = {int(k): v for k, v in json.load(f).items()}
 
+    # ── Target record (still in original CSV, removed from index) ──────────────
     target_row = df_full[df_full["encounter_id"] == encounter_id]
     if target_row.empty:
         return {"status": "error", "message": "Record not found in original dataset."}
@@ -475,6 +578,7 @@ def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
     target_label = int(target_row.iloc[0]["label"])
     target_loss  = get_loss(target_text, target_label)
 
+    # ── Member records: currently in this shard (sample up to 80) ──────────────
     member_ids = set(shard_ids_map.get(shard_id, []))
     member_df  = df_full[df_full["encounter_id"].isin(member_ids)].sample(
         n=min(80, len(member_ids)), random_state=42
@@ -483,6 +587,7 @@ def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
     member_mean   = float(np.mean(member_losses)) if member_losses else 0.0
     member_std    = float(np.std(member_losses))  if member_losses else 0.0
 
+    # ── Holdout records: records from OTHER shards (never seen by this shard) ───
     shard_all_ids = set(df_full[df_full["encounter_id"].isin(member_ids)]["encounter_id"])
     holdout_df = df_full[~df_full["encounter_id"].isin(shard_all_ids)].sample(
         n=min(80, len(df_full)), random_state=99
@@ -491,12 +596,13 @@ def verify_unlearning(encounter_id: int, shard_id: int) -> dict:
     holdout_mean   = float(np.mean(holdout_losses)) if holdout_losses else 0.0
     holdout_std    = float(np.std(holdout_losses))  if holdout_losses else 0.0
 
+    # ── MIA verdict ─────────────────────────────────────────────────────────────
     dist_to_member  = abs(target_loss - member_mean)  / (member_std  + 1e-8)
     dist_to_holdout = abs(target_loss - holdout_mean) / (holdout_std + 1e-8)
 
     verdict = "FORGOTTEN" if dist_to_holdout < dist_to_member else "RETAINED"
 
-    total_dist = dist_to_member + dist_to_holdout + 1e-8
+    total_dist   = dist_to_member + dist_to_holdout + 1e-8
     forget_score = round(dist_to_member / total_dist, 4)
 
     return {
