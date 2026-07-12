@@ -17,9 +17,9 @@ def load_secrets():
             Please ensure your **Streamlit Secrets** are configured. 
             Add the following to your `.streamlit/secrets.toml` or your deployment dashboard:
             ```toml
-            CLASSIFY_URL = "[https://your-org--sisa-unlearn-classify.modal.run](https://your-org--sisa-unlearn-classify.modal.run)"
-            UNLEARN_URL  = "[https://your-org--sisa-unlearn-unlearn.modal.run](https://your-org--sisa-unlearn-unlearn.modal.run)"
-            ACCURACY_URL = "[https://your-org--sisa-unlearn-accuracy.modal.run](https://your-org--sisa-unlearn-accuracy.modal.run)"
+            CLASSIFY_URL = "https://your-org--sisa-unlearn-classify.modal.run"
+            UNLEARN_URL  = "https://your-org--sisa-unlearn-unlearn.modal.run"
+            ACCURACY_URL = "https://your-org--sisa-unlearn-accuracy.modal.run"
             ```
         """)
         st.stop()
@@ -43,26 +43,24 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# ── Global CSS ────────────────────────────────────────────────────────────────
+# ── Global CSS (Terminal CLI Design System) ──────────────────────────────────
 st.markdown("""
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style>
 :root {
-    --bg:        #040a14;
-    --surface:   rgba(7,14,32,0.85);
-    --surface2:  rgba(9,18,42,0.75);
-    --border:    rgba(25,50,100,0.5);
-    --border2:   rgba(40,75,155,0.6);
-    --accent:    #00e8c8;
-    --accent2:   #5b6ef5;
-    --danger:    #ff3d6b;
-    --warn:      #f5a623;
-    --text:      #d4e8f8;
-    --muted:     #3a5570;
-    --font-head: 'Bricolage Grotesque', sans-serif;
-    --font-body: 'Instrument Sans', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --bg:              #080808;
+    --bg-deep:         #050505;
+    --surface:         #0c0c0c;
+    --border:          #1f521f;
+    --border-bright:   #33ff00;
+    --accent:          #33ff00;
+    --accent-amber:    #ffb000;
+    --error:           #ff3333;
+    --text:            #33ff00;
+    --muted:           #1f521f;
+    --font-mono:       'JetBrains Mono', monospace;
+    --text-glow:       0 0 5px rgba(51, 255, 0, 0.45);
 }
 
 /* ── Reset ─────────────────────────────────────── */
@@ -71,7 +69,7 @@ st.markdown("""
 html, body {
     background: var(--bg) !important;
     color: var(--text) !important;
-    font-family: var(--font-body) !important;
+    font-family: var(--font-mono) !important;
 }
 
 /* ── Hide Streamlit chrome ─────────────────────── */
@@ -84,39 +82,17 @@ html, body {
 
 [data-testid="stAppViewContainer"] {
     background: var(--bg) !important;
-    font-family: var(--font-body) !important;
+    font-family: var(--font-mono) !important;
 }
 
-/* ── Animated background orbs ──────────────────── */
-[data-testid="stAppViewContainer"]::before {
-    content: "";
-    position: fixed; inset: 0; z-index: 0;
-    pointer-events: none;
-    background:
-        radial-gradient(ellipse 70% 55% at 12% 8%,  rgba(0,232,200,0.11) 0%, transparent 58%),
-        radial-gradient(ellipse 60% 50% at 88% 92%,  rgba(91,110,245,0.12) 0%, transparent 58%),
-        radial-gradient(ellipse 45% 35% at 50% 50%,  rgba(0,232,200,0.04) 0%, transparent 65%),
-        radial-gradient(ellipse 35% 28% at 78% 12%,  rgba(91,110,245,0.07) 0%, transparent 55%),
-        radial-gradient(ellipse 25% 20% at 20% 80%,  rgba(0,232,200,0.05) 0%, transparent 55%);
-    animation: orbDrift 30s ease-in-out infinite alternate;
-}
-@keyframes orbDrift {
-    0%   { transform: scale(1)    translate(0%,   0%);  }
-    25%  { transform: scale(1.04) translate(2%,  2.5%); }
-    50%  { transform: scale(1.02) translate(-1.5%, 1%); }
-    75%  { transform: scale(1.05) translate(1%, -2%);   }
-    100% { transform: scale(1)    translate(0.5%,-1.5%);}
-}
-
-/* Grid overlay */
+/* ── CRT Overlay / Scanlines ────────────────────────────────────────────────── */
 [data-testid="stAppViewContainer"]::after {
     content: "";
-    position: fixed; inset: 0; z-index: 0;
+    position: fixed; inset: 0; z-index: 99999;
     pointer-events: none;
-    background-image:
-        linear-gradient(rgba(0,232,200,0.016) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0,232,200,0.016) 1px, transparent 1px);
-    background-size: 52px 52px;
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.2) 50%);
+    background-size: 100% 4px;
+    opacity: 0.65;
 }
 
 [data-testid="stAppViewContainer"] > * { position: relative; z-index: 1; }
@@ -126,38 +102,31 @@ html, body {
     position: sticky; top: 0; z-index: 999;
     display: flex; align-items: center; gap: 16px;
     padding: 0 52px; height: 64px;
-    background: rgba(4,10,20,0.88);
-    backdrop-filter: blur(28px) saturate(1.4);
-    border-bottom: 1px solid rgba(0,232,200,0.10);
-    box-shadow: 0 0 50px rgba(0,0,0,0.7), 0 1px 0 rgba(0,232,200,0.07);
+    background: var(--bg);
+    border-bottom: 2px solid var(--border);
     margin: -1rem -1rem 0;
     width: calc(100% + 2rem);
 }
 .sisa-nav-logo {
-    font-family: var(--font-head);
-    font-size: 21px; font-weight: 800;
-    letter-spacing: -0.04em;
-    color: var(--accent);
-    text-shadow: 0 0 28px rgba(0,232,200,0.55), 0 0 60px rgba(0,232,200,0.22);
+    font-family: var(--font-mono);
+    font-size: 20px; font-weight: 700;
+    color: var(--text);
+    text-shadow: var(--text-glow);
     white-space: nowrap;
 }
 .sisa-pulse {
-    width: 8px; height: 8px; border-radius: 50%;
+    width: 8px; height: 8px; border-radius: 0%;
     background: var(--accent);
-    box-shadow: 0 0 12px rgba(0,232,200,0.9), 0 0 24px rgba(0,232,200,0.4);
+    box-shadow: 0 0 10px var(--accent);
     flex-shrink: 0;
-    animation: pulse 2.6s ease-in-out infinite;
-}
-@keyframes pulse {
-    0%,100% { transform:scale(0.8); opacity:0.65; }
-    50%      { transform:scale(1.2); opacity:1; }
 }
 .sisa-nav-tag {
     font-family: var(--font-mono);
     font-size: 10px; letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--muted);
-    border-left: 1px solid var(--border2);
+    color: var(--text);
+    opacity: 0.8;
+    border-left: 1px solid var(--border);
     padding-left: 16px;
 }
 
@@ -168,193 +137,189 @@ html, body {
     margin: 0 auto !important;
 }
 
-/* ── Section divider ───────────────────────────── */
+/* ── Section divider (Technical Divider) ───────── */
 .section-sep {
     height: 1px;
-    background: linear-gradient(90deg, transparent, var(--border2), transparent);
+    border-top: 1px dashed var(--border);
     margin: 60px 0;
-    border: none;
 }
 
 /* ── Centered section title ────────────────────── */
 .section-title {
-    text-align: center;
+    text-align: left;
     margin-bottom: 48px;
+    border-left: 3px solid var(--text);
+    padding-left: 16px;
 }
 .section-title h2 {
-    font-family: var(--font-head);
-    font-size: 42px; font-weight: 800;
-    letter-spacing: -0.04em; line-height: 1.1;
-    background: linear-gradient(110deg, var(--text) 0%, rgba(0,232,200,0.9) 55%, var(--accent2) 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: 12px;
+    font-family: var(--font-mono);
+    font-size: 26px; font-weight: 700;
+    color: var(--text);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    text-shadow: var(--text-glow);
 }
 .section-title p {
-    font-family: var(--font-body);
-    font-size: 17px; color: var(--muted);
-    line-height: 1.6; max-width: 560px;
-    margin: 0 auto;
+    font-family: var(--font-mono);
+    font-size: 14px; color: var(--text);
+    opacity: 0.75;
+    line-height: 1.5;
 }
 
-/* ── Glass card ────────────────────────────────── */
+/* ── Terminal Pane Card ─────────────────────────────────────────────────────── */
 .glass {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    padding: 28px 32px;
-    backdrop-filter: blur(20px);
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 0px !important;
+    padding: 24px;
     margin-bottom: 18px;
-    animation: fadeUp .45s ease both;
+    box-shadow: none !important;
+    animation: fadeUp .2s ease both;
+}
+.glass:hover {
+    border-color: var(--border-bright) !important;
 }
 .glass-top-bar {
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--accent), transparent);
-    border-radius: 2px;
-    margin: -28px -32px 22px;
-    border-radius: 18px 18px 0 0;
-    opacity: .55;
+    height: 22px;
+    background: var(--border);
+    margin: -24px -24px 18px;
+    border-radius: 0px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--bg);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+}
+.glass:hover .glass-top-bar {
+    background: var(--border-bright);
 }
 @keyframes fadeUp {
-    from { opacity:0; transform:translateY(16px); }
+    from { opacity:0; transform:translateY(8px); }
     to   { opacity:1; transform:translateY(0); }
 }
 
-/* ── Inputs ────────────────────────────────────── */
+/* ── Inputs (Outline CLI style) ────────────────────────────────────────────── */
 [data-testid="stTextInput"]  > div > div > input,
 [data-testid="stTextArea"]   > div > div > textarea {
-    background: var(--surface2) !important;
-    border: 1.5px solid var(--border2) !important;
-    border-radius: 10px !important;
+    background: var(--bg-deep) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 0px !important;
     color: var(--text) !important;
     font-family: var(--font-mono) !important;
     font-size: 14px !important;
-    padding: 12px 16px !important;
-    transition: border-color .2s, box-shadow .2s !important;
-    backdrop-filter: blur(10px) !important;
+    padding: 10px 14px !important;
+    text-shadow: var(--text-glow) !important;
 }
 [data-testid="stTextInput"]  > div > div > input:focus,
 [data-testid="stTextArea"]   > div > div > textarea:focus {
-    border-color: var(--accent) !important;
-    box-shadow: 0 0 0 3px rgba(0,232,200,.12), 0 0 28px rgba(0,232,200,.07) !important;
+    border-color: var(--border-bright) !important;
     outline: none !important;
 }
 [data-testid="stTextInput"] > label,
 [data-testid="stTextArea"]  > label {
     font-family: var(--font-mono) !important;
     font-size: 11px !important; font-weight: 600 !important;
-    color: var(--muted) !important;
+    color: var(--text) !important;
+    opacity: 0.7 !important;
     letter-spacing: .12em !important;
     text-transform: uppercase !important;
 }
 
 /* ── File uploader ─────────────────────────────── */
 [data-testid="stFileUploader"] {
-    background: var(--surface2) !important;
-    border: 2px dashed var(--border2) !important;
-    border-radius: 14px !important;
-    transition: all .25s !important;
-}
-[data-testid="stFileUploader"]:hover {
-    border-color: var(--accent) !important;
-    box-shadow: 0 0 36px rgba(0,232,200,.10), inset 0 0 24px rgba(0,232,200,.04) !important;
+    background: var(--surface) !important;
+    border: 1px dashed var(--border) !important;
+    border-radius: 0px !important;
 }
 [data-testid="stFileUploaderDropzone"] {
     background: transparent !important;
     padding: 24px !important;
 }
 
-/* ── Buttons ───────────────────────────────────── */
+/* ── Buttons (Terminal Brackets style) ──────────── */
 [data-testid="stButton"] > button {
-    background: linear-gradient(135deg, rgba(0,232,200,.12), rgba(91,110,245,.10)) !important;
-    border: 1.5px solid rgba(0,232,200,.45) !important;
-    color: var(--accent) !important;
-    border-radius: 10px !important;
-    font-family: var(--font-body) !important;
-    font-weight: 700 !important; font-size: 16px !important;
-    padding: 13px 32px !important;
+    background: var(--bg) !important;
+    border: 1px solid var(--text) !important;
+    color: var(--text) !important;
+    border-radius: 0px !important;
+    font-family: var(--font-mono) !important;
+    font-weight: 700 !important; font-size: 14px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.1em !important;
+    padding: 10px 24px !important;
     width: 100% !important;
-    transition: all .25s !important;
-    backdrop-filter: blur(8px) !important;
-    letter-spacing: .01em !important;
+    box-shadow: none !important;
+    text-shadow: var(--text-glow) !important;
+    transition: all 50ms ease !important;
 }
 [data-testid="stButton"] > button:hover {
-    background: linear-gradient(135deg, rgba(0,232,200,.24), rgba(91,110,245,.18)) !important;
-    border-color: var(--accent) !important; color: #fff !important;
-    box-shadow: 0 0 40px rgba(0,232,200,.28), 0 6px 28px rgba(0,0,0,.4) !important;
-    transform: translateY(-2px) !important;
+    background: var(--text) !important;
+    color: var(--bg) !important;
+    text-shadow: none !important;
 }
-[data-testid="stButton"] > button:active { transform: translateY(0) !important; }
+[data-testid="stButton"] > button:active {
+    background: var(--bg-deep) !important;
+    color: var(--text) !important;
+}
 
 /* ── Select / multiselect ──────────────────────── */
 [data-testid="stSelectbox"]    > div > div,
 [data-testid="stMultiSelect"]  > div > div {
-    background: var(--surface2) !important;
-    border: 1.5px solid var(--border2) !important;
-    border-radius: 10px !important;
+    background: var(--bg-deep) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 0px !important;
     color: var(--text) !important;
-    font-size: 14px !important;
+    font-family: var(--font-mono) !important;
 }
 [data-testid="stMultiSelect"] span[data-baseweb="tag"] {
-    background: rgba(0,232,200,.15) !important;
-    border: 1px solid rgba(0,232,200,.3) !important;
-    color: var(--accent) !important;
+    background: var(--border) !important;
+    border: 1px solid var(--text) !important;
+    color: var(--text) !important;
     font-family: var(--font-mono) !important;
-    font-size: 12px !important;
-    border-radius: 6px !important;
+    border-radius: 0px !important;
 }
 
 /* ── Metrics ───────────────────────────────────── */
 [data-testid="stMetric"] {
     background: var(--surface) !important;
     border: 1px solid var(--border) !important;
-    border-radius: 16px !important;
-    padding: 22px !important;
-    backdrop-filter: blur(20px) !important;
-    transition: all .3s cubic-bezier(.175,.885,.32,1.275) !important;
-    position: relative !important; overflow: hidden !important;
-}
-[data-testid="stMetric"]::before {
-    content: "";
-    position: absolute; top:0; left:0; right:0; height:2px;
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    opacity: .55; border-radius: 16px 16px 0 0;
+    border-radius: 0px !important;
+    padding: 18px 22px !important;
 }
 [data-testid="stMetric"]:hover {
-    transform: translateY(-5px) !important;
-    border-color: rgba(0,232,200,.35) !important;
-    box-shadow: 0 20px 60px rgba(0,232,200,.10), 0 4px 16px rgba(0,0,0,.5) !important;
+    border-color: var(--border-bright) !important;
 }
 [data-testid="stMetricLabel"] {
     color: var(--muted) !important; font-size:11px !important;
     font-family: var(--font-mono) !important;
-    letter-spacing:.14em !important; text-transform:uppercase !important;
+    letter-spacing:.1em !important; text-transform:uppercase !important;
 }
 [data-testid="stMetricValue"] {
     color: var(--text) !important; font-size:32px !important;
-    font-weight:800 !important; font-family:var(--font-head) !important;
-    letter-spacing:-0.03em !important;
+    font-weight:700 !important; font-family:var(--font-mono) !important;
+    text-shadow: var(--text-glow) !important;
 }
 
 /* ── Expander ──────────────────────────────────── */
 [data-testid="stExpander"] {
-    border:1px solid var(--border) !important;
-    border-radius:14px !important;
-    background:var(--surface) !important;
-    backdrop-filter:blur(14px) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 0px !important;
+    background: var(--bg) !important;
 }
 
 /* ── Image ─────────────────────────────────────── */
-[data-testid="stImage"] img { border-radius: 14px; }
+[data-testid="stImage"] img { border-radius: 0px; border: 1px solid var(--border); }
 
 /* ── Scrollbar ─────────────────────────────────── */
 ::-webkit-scrollbar { width:5px; height:5px; }
 ::-webkit-scrollbar-track { background:transparent; }
-::-webkit-scrollbar-thumb { background:var(--border2); border-radius:5px; }
-::-webkit-scrollbar-thumb:hover { background:var(--muted); }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:0px; }
 
 /* ── Code ──────────────────────────────────────── */
-code, pre { font-family:var(--font-mono) !important; font-size:13px !important; }
+code, pre { font-family:var(--font-mono) !important; font-size:13px !important; color:var(--text) !important; }
 hr { border-color:var(--border) !important; }
 
 /* ── Label helper ──────────────────────────────── */
@@ -393,45 +358,48 @@ def _thresh_pct(v): return float(v.get("threshold_pct",50) if isinstance(v,dict)
 def _predicted(v): return bool(v.get("predicted",False) if isinstance(v,dict) else False)
 
 def status_dot(ok):
-    c = "var(--accent)" if ok else "var(--danger)"
-    return f'<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{c};box-shadow:0 0 8px {c};margin-right:8px"></span>'
+    c = "var(--accent)" if ok else "var(--error)"
+    return f'<span style="display:inline-block;width:8px;height:8px;background:{c};margin-right:8px"></span>'
 
 def badge(text, color="var(--accent)"):
-    return (f'<span style="background:{color}22;color:{color};border:1px solid {color}44;'
-            f'border-radius:6px;padding:3px 10px;font-size:12px;font-family:var(--font-mono);font-weight:600">{text}</span>')
+    return (f'<span style="background:transparent;color:{color};border:1px solid {color};'
+            f'border-radius:0px;padding:3px 10px;font-size:12px;font-family:var(--font-mono);font-weight:600">{text}</span>')
+
+def ascii_bar(prob):
+    pct = min(max(prob, 0), 100)
+    filled = int(round(pct / 4)) # 25 chars total
+    bar = "█" * filled + "░" * (25 - filled)
+    return f"[{bar}] {pct:.1f}%"
 
 def prob_bar(label, prob, threshold=50.0, predicted=False):
     pct   = min(max(prob,0),100)
-    color = "var(--accent)" if predicted else "rgba(55,85,140,.6)"
-    glow  = "box-shadow:0 0 12px rgba(0,232,200,.4);" if predicted else ""
-    tick  = " ✓" if predicted else ""
+    filled = int(round(pct / 5)) # 20 chars total
+    bar = "█" * filled + "░" * (20 - filled)
+    color = "var(--accent)" if predicted else "var(--muted)"
+    tick = " [OK]" if predicted else " [SUB]"
     st.markdown(f"""
-    <div style="margin-bottom:12px">
-        <div style="display:flex;justify-content:space-between;font-size:14px;
-                    margin-bottom:6px;font-family:var(--font-mono)">
-            <span style="color:var(--text)">{label}<span style="color:var(--accent);font-size:12px">{tick}</span></span>
-            <span style="color:{'var(--accent)' if predicted else 'var(--muted)'};font-weight:600">{pct:.1f}%</span>
+    <div style="margin-bottom:12px; font-family:var(--font-mono); color:{color}">
+        <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:4px">
+            <span>{label}{tick}</span>
+            <span style="font-weight:700">{pct:.1f}%</span>
         </div>
-        <div style="background:rgba(25,45,85,.5);border-radius:6px;height:7px;overflow:hidden">
-            <div style="width:{pct}%;height:100%;background:{color};border-radius:6px;
-                        transition:width .7s cubic-bezier(.22,1,.36,1);{glow}"></div>
-        </div>
+        <div style="font-size:15px; letter-spacing:0.1em">[{bar}]</div>
     </div>""", unsafe_allow_html=True)
 
 def render_shard_map(shards, total=16):
-    st.markdown('<p class="field-label">Ensemble Shard Status</p>', unsafe_allow_html=True)
+    st.markdown('<p class="field-label">&gt; SISA SHARDS RETRAIN STATUS</p>', unsafe_allow_html=True)
     cols = st.columns(8)
     for i in range(total):
         active = i in shards
         with cols[i%8]:
             st.markdown(f"""
-            <div style="background:{'linear-gradient(135deg,var(--accent),var(--accent2))' if active else 'rgba(18,30,60,.6)'};
-                        height:34px;border-radius:8px;opacity:{'1' if active else '.38'};
-                        {'box-shadow:0 0 16px rgba(0,232,200,.5)' if active else ''};
+            <div style="background:{'var(--accent)' if active else 'transparent'};
+                        border: 1px solid var(--border);
+                        height:34px;border-radius:0px;
                         display:flex;align-items:center;justify-content:center;
-                        font-family:var(--font-mono);font-size:9px;
-                        color:#030810;font-weight:800;margin-bottom:4px">
-                {'S'+str(i) if active else ''}
+                        font-family:var(--font-mono);font-size:11px;
+                        color:{'var(--bg)' if active else 'var(--muted)'};font-weight:700;margin-bottom:4px">
+                {'S'+str(i) if active else '[ ]'}
             </div>""", unsafe_allow_html=True)
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -456,98 +424,44 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# ── Animated background particles (canvas) embedded once via components ───────
+# Static Line Canvas
 components.html("""
 <style>
   #bg-canvas {
     position: fixed; top: 0; left: 0;
     width: 100vw; height: 100vh;
     pointer-events: none; z-index: 0;
-    opacity: .45;
   }
 </style>
 <canvas id="bg-canvas"></canvas>
-<script>
-const canvas = document.getElementById('bg-canvas');
-const ctx = canvas.getContext('2d');
-canvas.width = window.innerWidth;
-canvas.height = window.innerHeight;
-window.addEventListener('resize', () => {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-});
-const particles = Array.from({length: 55}, () => ({
-  x: Math.random() * canvas.width,
-  y: Math.random() * canvas.height,
-  r: Math.random() * 1.6 + 0.4,
-  dx: (Math.random() - 0.5) * 0.35,
-  dy: (Math.random() - 0.5) * 0.35,
-  opacity: Math.random() * 0.5 + 0.1,
-  color: Math.random() > 0.5 ? '0,232,200' : '91,110,245'
-}));
-function drawParticles() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  particles.forEach(p => {
-    p.x += p.dx; p.y += p.dy;
-    if (p.x < 0) p.x = canvas.width;
-    if (p.x > canvas.width) p.x = 0;
-    if (p.y < 0) p.y = canvas.height;
-    if (p.y > canvas.height) p.y = 0;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${p.color},${p.opacity})`;
-    ctx.fill();
-    particles.forEach(q => {
-      const dist = Math.hypot(p.x - q.x, p.y - q.y);
-      if (dist < 110) {
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(q.x, q.y);
-        ctx.strokeStyle = `rgba(0,232,200,${0.06 * (1 - dist/110)})`;
-        ctx.lineWidth = 0.6;
-        ctx.stroke();
-      }
-    });
-  });
-  requestAnimationFrame(drawParticles);
-}
-drawParticles();
-</script>
 """, height=0, scrolling=False)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  HERO
 # ═══════════════════════════════════════════════════════════════════════════════
-st.markdown("""
-<div style="text-align:center;padding:72px 0 56px">
-    <div style="font-family:var(--font-mono);font-size:12px;letter-spacing:.22em;
-                text-transform:uppercase;color:var(--accent);margin-bottom:20px;
-                opacity:.8">
-        Sharded · Isolated · Sliced · Aggregated
+st.markdown(r"""
+<div style="text-align:left;padding:48px 0 36px;font-family:var(--font-mono)">
+    <pre style="color:var(--accent);font-size:15px;line-height:1.2;background:transparent;border:none;margin-bottom:24px;text-shadow:var(--text-glow)">
+ ____ ___ ____    _    
+/ ___|_ _/ ___|  / \   
+\___ \| |\___ \ / _ \  
+ ___) | | ___) / ___ \ 
+|____/___|____/_/   \_\
+    </pre>
+    <div style="color:var(--accent-amber);font-size:13px;margin-bottom:18px;font-weight:700">
+        [ SYSTEM RUNNING ] &nbsp;·&nbsp; VOLUMES MOUNTED: SISA_RETRAIN_VOL
     </div>
-    <h1 style="font-family:var(--font-head);font-size:64px;font-weight:800;
-               letter-spacing:-0.05em;line-height:1.05;margin-bottom:18px;
-               background:linear-gradient(120deg,var(--text) 0%,rgba(0,232,200,.9) 50%,var(--accent2) 100%);
-               -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">
-        Machine Unlearning<br>Console
+    <h1 style="font-family:var(--font-mono);font-size:32px;font-weight:700;
+               letter-spacing:-0.02em;line-height:1.2;margin-bottom:18px;
+               color:var(--text);text-transform:uppercase;text-shadow:var(--text-glow)">
+        &gt;_ machine_unlearning_console
     </h1>
-    <p style="font-family:var(--font-body);font-size:19px;color:var(--muted);
-              max-width:520px;margin:0 auto;line-height:1.65">
-        Selectively erase data from a trained model — without full retraining.
-        SISA retrains only the affected shard slices.
+    <p style="font-family:var(--font-mono);font-size:14px;color:var(--text);
+              max-width:680px;line-height:1.65;opacity:0.8">
+        selectively erase datasets from trained neural networks using isolated shard slice retraining loops. 
+        ensures strict cryptographic forget compliance via merkle root tree validation.
     </p>
-    <div style="display:flex;justify-content:center;gap:14px;margin-top:36px;flex-wrap:wrap">
-        <div style="background:rgba(0,232,200,.08);border:1px solid rgba(0,232,200,.22);
-                    border-radius:10px;padding:12px 22px;font-family:var(--font-mono);
-                    font-size:13px;color:var(--accent)">Classify X-Rays</div>
-        <div style="background:rgba(255,61,107,.07);border:1px solid rgba(255,61,107,.22);
-                    border-radius:10px;padding:12px 22px;font-family:var(--font-mono);
-                    font-size:13px;color:var(--danger)">Selective Unlearn</div>
-        <div style="background:rgba(91,110,245,.08);border:1px solid rgba(91,110,245,.22);
-                    border-radius:10px;padding:12px 22px;font-family:var(--font-mono);
-                    font-size:13px;color:var(--accent2)">Batch Accuracy</div>
-    </div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -563,7 +477,6 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# Upload area — centered, full-width
 st.markdown('<span class="field-label">Upload Image</span>', unsafe_allow_html=True)
 uploaded = st.file_uploader(
     "Drop a .png / .jpg chest X-ray",
@@ -574,7 +487,6 @@ uploaded = st.file_uploader(
 
 if uploaded:
     pil = Image.open(uploaded)
-    # Show image + meta in a centered card
     c1, c2, c3 = st.columns([1,2,1])
     with c2:
         st.image(pil, use_container_width=True)
@@ -594,7 +506,7 @@ else:
     run_clf = False
     lottie("https://lottie.host/e23ef3c2-de12-45d3-8c21-1a7ab0b2ef80/YJT9Bs0WUH.json", height=160)
     st.markdown("""
-    <div style="text-align:center;font-family:var(--font-body);font-size:16px;
+    <div style="text-align:center;font-family:var(--font-mono);font-size:14px;
                 color:var(--muted);margin-bottom:8px">
         Upload an X-ray image above to get started
     </div>""", unsafe_allow_html=True)
@@ -623,39 +535,34 @@ if clf_result:
             Results · {fname} · thresholds: {thresh_src}{(' · ckpt: '+ckpt_src) if ckpt_src else ''}
         </p>""", unsafe_allow_html=True)
 
-        # Top 3 cards — centered trio
         rank_labels = ["Top Prediction","Runner-up","Third"]
-        rank_colors = ["var(--accent)","var(--accent2)","var(--muted)"]
         top_cols = st.columns(3)
         for i, pred in enumerate(top3[:3]):
             pf = pred.get("predicted", False)
             with top_cols[i]:
                 st.markdown(f"""
-                <div style="background:var(--surface2);
-                            border:1px solid {'rgba(0,232,200,.4)' if pf else 'var(--border2)'};
-                            border-radius:16px;padding:24px 18px;text-align:center;
-                            backdrop-filter:blur(16px);
-                            {'box-shadow:0 8px 40px rgba(0,232,200,.12)' if pf else ''};
-                            animation:fadeUp .45s ease {i*.1:.2f}s both;
-                            transition:transform .25s">
+                <div style="background:var(--surface);
+                            border:1px solid {'var(--accent)' if pf else 'var(--border)'};
+                            border-radius:0px;padding:20px 16px;text-align:center;
+                            color:var(--text)">
                     <div style="font-family:var(--font-mono);font-size:10px;
-                                color:{rank_colors[i]};letter-spacing:.14em;
-                                text-transform:uppercase;margin-bottom:10px;font-weight:600">
-                        {rank_labels[i]}
+                                color:{'var(--accent)' if pf else 'var(--muted)'};letter-spacing:.14em;
+                                text-transform:uppercase;margin-bottom:10px;font-weight:700">
+                        // {rank_labels[i]}
                     </div>
-                    <div style="font-family:var(--font-head);font-size:17px;
+                    <div style="font-family:var(--font-mono);font-size:16px;
                                 font-weight:700;color:var(--text);margin-bottom:12px;
-                                line-height:1.3">{pred['label']}</div>
-                    <div style="font-family:var(--font-head);font-size:40px;
-                                font-weight:800;letter-spacing:-0.04em;
-                                color:{'var(--accent)' if pf else 'var(--muted)'};
-                                {'text-shadow:0 0 28px rgba(0,232,200,.55)' if pf else ''}">
+                                line-height:1.3;text-transform:uppercase">{pred['label']}</div>
+                    <div style="font-family:var(--font-mono);font-size:36px;
+                                font-weight:700;letter-spacing:-0.04em;
+                                color:{'var(--accent)' if pf else 'var(--accent-amber)'};
+                                text-shadow:var(--text-glow)">
                         {pred['confidence']:.1f}%
                     </div>
                     <div style="font-family:var(--font-mono);font-size:11px;
                                 color:{'var(--accent)' if pf else 'var(--muted)'};
                                 margin-top:8px;letter-spacing:.06em">
-                        {'confirmed' if pf else 'sub-threshold'}
+                        {'[ ACTIVE ]' if pf else '[ SUB ]'}
                     </div>
                 </div>""", unsafe_allow_html=True)
 
@@ -665,7 +572,6 @@ if clf_result:
 
         sorted_labels = sorted(all_conf.items(), key=lambda x: _conf_pct(x[1]), reverse=True)
         c1, c2 = st.columns(2)
-        half = len([l for l,v in sorted_labels if _conf_pct(v) >= 0.5])
         eligible = [(l,v) for l,v in sorted_labels if _conf_pct(v) >= 0.5]
         mid = (len(eligible)+1)//2
         with c1:
@@ -687,19 +593,15 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# Info callout
 st.markdown("""
-<div style="background:rgba(255,61,107,.07);border:1px solid rgba(255,61,107,.25);
-            border-radius:14px;padding:18px 24px;margin-bottom:28px;
-            font-family:var(--font-body);font-size:15px;color:rgba(255,100,130,.9);line-height:1.7">
-    <strong style="font-weight:700;font-size:16px">Irreversible operation.</strong>
-    The affected shard slices will be fully retrained.
-    Provide IDs exactly as they appear in
-    <code style="font-family:var(--font-mono);background:rgba(255,61,107,.12);
-                  padding:2px 8px;border-radius:5px;font-size:13px">mapper.json</code>.
+<div style="background:var(--surface);border:1px solid var(--accent-amber);
+            border-radius:0px;padding:18px 24px;margin-bottom:28px;
+            font-family:var(--font-mono);font-size:14px;color:var(--accent-amber);line-height:1.7">
+    [ WARNING: DATA DELETION REQUEST RECEIVED ]<br>
+    this operation is irreversible. the sisa ensemble will trigger parallel retraining of affected shard slices.
+    input format: one image filename per line (must match mapper.json).
 </div>""", unsafe_allow_html=True)
 
-# IDs input — full width
 st.markdown('<span class="field-label">Image IDs to Forget</span>', unsafe_allow_html=True)
 ids_input = st.text_area(
     "ids",
@@ -712,13 +614,12 @@ st.markdown("<br>", unsafe_allow_html=True)
 st.markdown('<span class="field-label">Upload Images (enables before/after confidence scoring)</span>',
             unsafe_allow_html=True)
 st.markdown("""
-<div style="background:var(--surface2);border:1px solid var(--border);
-            border-radius:12px;padding:14px 18px;margin-bottom:12px;
-            font-family:var(--font-body);font-size:15px;color:var(--muted);line-height:1.7">
-    Upload the images you want to unlearn. The backend scores each image
-    <strong style="color:var(--text)">before</strong> and
-    <strong style="color:var(--text)">after</strong> retraining —
-    the core proof of unlearning via the Forget Score.
+<div style="background:var(--surface);border:1px solid var(--border);
+            border-radius:0px;padding:14px 18px;margin-bottom:12px;
+            font-family:var(--font-mono);font-size:14px;color:var(--text);opacity:0.8;line-height:1.7">
+    Upload the target images to evaluate SISA performance. The backend will score each image
+    <strong>before</strong> and
+    <strong>after</strong> unlearning to prove forget compliance.
 </div>""", unsafe_allow_html=True)
 
 uploaded_unlearn = st.file_uploader(
@@ -732,15 +633,15 @@ if uploaded_unlearn:
 
 with st.expander("How is unlearning measured?"):
     st.markdown("""
-    <div style="font-family:var(--font-body);font-size:15px;color:var(--muted);
+    <div style="font-family:var(--font-mono);font-size:14px;color:var(--text);
                 line-height:1.8;padding:6px 0">
-        <strong style="color:var(--text)">Overall accuracy won't change — that's by design.</strong><br><br>
+        <strong>Overall accuracy won't change — that's by design.</strong><br><br>
         SISA retrains only the affected shard slices. Removing a handful of images barely moves global accuracy.
         <br><br>
-        <strong style="color:var(--text)">What we measure: Forget Score.</strong><br><br>
+        <strong>What we measure: Forget Score.</strong><br><br>
         A model that trained on an image will be confident about it.
         After unlearning, confidence should drop on those specific images.<br><br>
-        <strong style="color:var(--accent)">Forget Score = mean confidence drop across forgotten images (0–100 pp).</strong><br>
+        <strong>Forget Score = mean confidence drop across forgotten images (0–100 pp).</strong><br>
         A score above ~10 pp signals meaningful unlearning.
         Each round accumulates — repeated unlearn rounds increase the score.
     </div>""", unsafe_allow_html=True)
@@ -809,15 +710,14 @@ if unlearn_result:
                 per_img_forget = df
 
         ok = status == "ok"
-        bc = "var(--accent)" if ok else "var(--warn)"
         st.markdown(f"""
-        <div style="background:{bc}12;border:1px solid {bc}44;border-radius:12px;
-                    padding:16px 22px;margin:20px 0;display:flex;align-items:center;gap:10px">
+        <div style="background:var(--surface);border:1px solid var(--accent);border-radius:0px;
+                    padding:16px 22px;margin:20px 0;display:flex;align-items:center;gap:10px;color:var(--text)">
             {status_dot(ok)}
-            <span style="font-family:var(--font-body);font-size:16px;color:{bc};font-weight:600">
-                {'Unlearn complete' if ok else 'No-op — no IDs matched'}
+            <span style="font-family:var(--font-mono);font-size:14px;color:var(--text);font-weight:700">
+                {'[SUCCESS] UNLEARNING PIPELINE EXECUTED' if ok else '[NO-OP] NO DATA MATCHED IN VOLUMES'}
             </span>
-            <span style="margin-left:auto;font-family:var(--font-mono);font-size:13px;color:var(--muted)">
+            <span style="margin-left:auto;font-family:var(--font-mono);font-size:13px;color:var(--text)">
                 {elapsed_s:.1f}s
             </span>
         </div>""", unsafe_allow_html=True)
@@ -838,57 +738,51 @@ if unlearn_result:
 
         if root_before or root_after:
             st.markdown(f"""
-            <div style="background:var(--surface2);border:1px solid var(--border);
-                        border-radius:12px;padding:18px 22px;margin-bottom:20px;
-                        font-family:var(--font-mono);font-size:13px">
+            <div style="background:var(--surface);border:1px solid var(--border);
+                        border-radius:0px;padding:18px 22px;margin-bottom:20px;
+                        font-family:var(--font-mono);font-size:13px;color:var(--text)">
                 <div style="color:var(--muted);font-size:10px;letter-spacing:.14em;
-                            text-transform:uppercase;margin-bottom:12px">Merkle Root Chain</div>
-                <div style="color:var(--warn);margin-bottom:8px;line-height:1.7">
-                    <span style="color:var(--muted)">BEFORE &nbsp;</span>{root_before[:52]}…
+                            text-transform:uppercase;margin-bottom:12px">// MERKLE ROOT CHAIN</div>
+                <div style="color:var(--text);margin-bottom:8px;line-height:1.7">
+                    <span style="color:var(--muted)">BEFORE:</span> {root_before}
                 </div>
-                <div style="color:var(--accent);line-height:1.7">
-                    <span style="color:var(--muted)">AFTER  &nbsp;&nbsp;</span>{root_after[:52]}…
+                <div style="color:var(--accent-amber);line-height:1.7">
+                    <span style="color:var(--muted)">AFTER: </span> {root_after}
                 </div>
             </div>""", unsafe_allow_html=True)
 
         if forget_score is not None and per_img_forget:
             n_unlearned = sum(1 for fe in per_img_forget if fe.get("unlearned"))
-            fs_color = "var(--accent)" if forget_score>=15 else "var(--warn)" if forget_score>=5 else "var(--danger)"
-            fs_label = "Strong signal" if forget_score>=15 else "Moderate signal" if forget_score>=5 else "Weak signal"
+            fs_label = "Strong unlearning signals detected" if forget_score>=15 else "Moderate unlearning signals detected" if forget_score>=5 else "Weak unlearning signals detected"
 
             st.markdown(f"""
-            <div style="background:var(--surface);border:1px solid {fs_color}33;
-                        border-radius:18px;padding:28px 32px;margin-bottom:24px;
-                        backdrop-filter:blur(18px)">
+            <div style="background:var(--surface);border:1px solid var(--accent);
+                        border-radius:0px;padding:28px 32px;margin-bottom:24px;
+                        color:var(--text)">
                 <div style="display:flex;align-items:flex-end;justify-content:space-between;
                             margin-bottom:18px">
                     <div>
                         <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);
                                     letter-spacing:.14em;text-transform:uppercase;margin-bottom:8px">
-                            Forget Score
+                            // METRIC: FORGET PERSISTENCE SCORE
                         </div>
-                        <div style="font-family:var(--font-head);font-size:56px;font-weight:800;
-                                    letter-spacing:-0.05em;line-height:1;color:{fs_color};
-                                    text-shadow:0 0 36px {fs_color}55">
-                            {forget_score:.1f}
-                            <span style="font-size:22px;font-weight:500;opacity:.7">pp</span>
+                        <div style="font-family:var(--font-mono);font-size:48px;font-weight:700;
+                                    line-height:1;color:var(--accent);text-shadow:var(--text-glow)">
+                            {forget_score:.1f} pp
                         </div>
-                        <div style="font-family:var(--font-body);font-size:15px;
-                                    color:{fs_color};margin-top:8px;font-weight:600">{fs_label}</div>
+                        <div style="font-family:var(--font-mono);font-size:13px;
+                                    color:var(--accent-amber);margin-top:8px;font-weight:700">[ {fs_label.upper()} ]</div>
                     </div>
                     <div style="text-align:right;padding-bottom:10px">
-                        <div style="font-family:var(--font-head);font-size:32px;
-                                    font-weight:800;color:var(--text)">{n_unlearned}/{len(per_img_forget)}</div>
+                        <div style="font-family:var(--font-mono);font-size:28px;
+                                    font-weight:700;color:var(--text)">{n_unlearned}/{len(per_img_forget)}</div>
                         <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted)">
-                            images with &gt;5 pp drop
+                            FILES DEVIATED &gt;5 pp
                         </div>
                     </div>
                 </div>
-                <div style="background:rgba(25,45,85,.5);border-radius:8px;height:10px;overflow:hidden">
-                    <div style="width:{min(forget_score,100):.1f}%;height:100%;
-                                background:linear-gradient(90deg,{fs_color}bb,{fs_color});
-                                border-radius:8px;box-shadow:0 0 14px {fs_color}88;
-                                transition:width .8s cubic-bezier(.22,1,.36,1)"></div>
+                <div style="font-size:16px; letter-spacing:0.1em">
+                    {ascii_bar(forget_score)}
                 </div>
             </div>""", unsafe_allow_html=True)
 
@@ -900,42 +794,32 @@ if unlearn_result:
                 aft = fe.get("confidence_after",0)
                 drp = fe.get("confidence_drop",0)
                 ul  = fe.get("unlearned",False)
-                dc  = "var(--accent)" if ul else "var(--warn)"
-                ac  = "var(--accent)" if aft < bef else "var(--danger)"
                 st.markdown(f"""
                 <div style="background:var(--surface);
-                            border:1px solid {'rgba(0,232,200,.2)' if ul else 'var(--border)'};
-                            border-radius:14px;padding:18px 22px;margin-bottom:12px;
-                            backdrop-filter:blur(14px);
-                            {'box-shadow:0 4px 24px rgba(0,232,200,.07)' if ul else ''}">
+                            border:1px solid var(--border);
+                            border-radius:0px;padding:18px 22px;margin-bottom:12px;
+                            color:var(--text)">
                     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
-                        <span style="color:{dc};font-weight:700;font-size:16px">
-                            {'✓' if ul else '~'}
+                        <span style="color:var(--accent);font-weight:700;font-size:16px">
+                            {'[OK]' if ul else '[~]'}
                         </span>
                         <span style="font-family:var(--font-mono);font-size:14px;
-                                     color:var(--text);font-weight:600">{nm}</span>
-                        <span style="margin-left:auto;font-family:var(--font-head);font-size:16px;
-                                     color:{dc};font-weight:700">{drp:+.1f} pp</span>
+                                     color:var(--text);font-weight:700">{nm}</span>
+                        <span style="margin-left:auto;font-family:var(--font-mono);font-size:16px;
+                                     color:var(--accent-amber);font-weight:700">{drp:+.1f} pp</span>
                     </div>
                     <div style="margin-bottom:10px">
                         <div style="display:flex;justify-content:space-between;
                                     font-family:var(--font-mono);font-size:11px;
                                     color:var(--muted);margin-bottom:5px">
-                            <span>BEFORE</span><span style="color:var(--warn);font-weight:600">{bef:.1f}%</span>
-                        </div>
-                        <div style="background:rgba(25,45,85,.5);border-radius:5px;height:6px;overflow:hidden">
-                            <div style="width:{min(bef,100):.1f}%;height:100%;background:var(--warn);border-radius:5px"></div>
+                            <span>BEFORE:</span><span>{ascii_bar(bef)}</span>
                         </div>
                     </div>
                     <div>
                         <div style="display:flex;justify-content:space-between;
                                     font-family:var(--font-mono);font-size:11px;
                                     color:var(--muted);margin-bottom:5px">
-                            <span>AFTER</span><span style="color:{ac};font-weight:600">{aft:.1f}%</span>
-                        </div>
-                        <div style="background:rgba(25,45,85,.5);border-radius:5px;height:6px;overflow:hidden">
-                            <div style="width:{min(aft,100):.1f}%;height:100%;background:{ac};border-radius:5px;
-                                        box-shadow:0 0 8px {ac}55"></div>
+                            <span>AFTER: </span><span>{ascii_bar(aft)}</span>
                         </div>
                     </div>
                 </div>""", unsafe_allow_html=True)
@@ -945,26 +829,22 @@ if unlearn_result:
             st.markdown('<p class="field-label">Accuracy on Forgotten Set: Before vs After</p>',
                         unsafe_allow_html=True)
             ca, cb = st.columns(2)
-            for col, lbl, ab, bc_ in [(ca,"BEFORE",pre_acc,"var(--warn)"),(cb,"AFTER",post_acc,"var(--accent)")]:
+            for col, lbl, ab, bc_ in [(ca,"BEFORE",pre_acc,"var(--muted)"),(cb,"AFTER",post_acc,"var(--accent)")]:
                 with col:
                     ap = ab.get("accuracy_pct",0)
                     ag = ab.get("avg_gt_confidence_pct",0)
                     nk = ab.get("correctly_predicted_count",0)
                     nt = ab.get("total_scored",0)
                     st.markdown(f"""
-                    <div style="background:var(--surface2);border:1px solid {bc_}30;
-                                border-radius:14px;padding:24px">
+                    <div style="background:var(--surface);border:1px solid var(--border);
+                                border-radius:0px;padding:24px">
                         <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);
-                                    letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px">{lbl}</div>
-                        <div style="font-family:var(--font-head);font-size:44px;font-weight:800;
-                                    letter-spacing:-0.04em;color:{bc_};
-                                    text-shadow:0 0 24px {bc_}44;margin-bottom:6px">{ap:.1f}%</div>
+                                    letter-spacing:.14em;text-transform:uppercase;margin-bottom:10px">// {lbl} ACCURACY</div>
+                        <div style="font-family:var(--font-mono);font-size:36px;font-weight:700;
+                                    color:var(--text);text-shadow:var(--text-glow);margin-bottom:6px">{ap:.1f}%</div>
                         <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted);
-                                    margin-bottom:14px">{nk}/{nt} correct · avg conf {ag:.1f}%</div>
-                        <div style="background:rgba(25,45,85,.5);border-radius:5px;height:6px;overflow:hidden">
-                            <div style="width:{min(ap,100):.1f}%;height:100%;background:{bc_};border-radius:5px;
-                                        box-shadow:0 0 10px {bc_}66"></div>
-                        </div>
+                                    margin-bottom:14px">{nk}/{nt} PASS · AVG CONF {ag:.1f}%</div>
+                        <div style="font-size:14px; letter-spacing:0.05em">{ascii_bar(ap)}</div>
                     </div>""", unsafe_allow_html=True)
 
         if removed_details:
@@ -1028,7 +908,7 @@ if batch_files:
 else:
     lottie("https://lottie.host/75dc2b15-c5c9-4d94-b573-0e8b8f2fd61b/kFfxXvM5ah.json", height=150)
     st.markdown("""
-    <div style="text-align:center;font-family:var(--font-body);font-size:16px;
+    <div style="text-align:center;font-family:var(--font-mono);font-size:14px;
                 color:var(--muted);margin-bottom:8px">
         Upload X-ray images above to begin batch evaluation
     </div>""", unsafe_allow_html=True)
@@ -1053,22 +933,17 @@ if acc_result:
         with m4: st.metric("Avg Confidence", f"{avg_c:.1f}%")
 
         st.markdown("<br>", unsafe_allow_html=True)
-        bar_color = "var(--accent)" if acc>=70 else "var(--warn)" if acc>=40 else "var(--danger)"
         st.markdown(f"""
-        <div style="background:var(--surface);border:1px solid {bar_color}33;
-                    border-radius:18px;padding:24px 28px;margin-bottom:28px;backdrop-filter:blur(16px)">
+        <div style="background:var(--surface);border:1px solid var(--border);
+                    border-radius:0px;padding:24px 28px;margin-bottom:28px">
             <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);
                         font-size:11px;color:var(--muted);letter-spacing:.14em;
                         text-transform:uppercase;margin-bottom:10px">
                 <span>Overall Accuracy</span>
-                <span style="color:{bar_color};font-weight:700;font-size:18px;
-                             text-shadow:0 0 16px {bar_color}66">{acc:.1f}%</span>
+                <span style="color:var(--text);font-weight:700;font-size:18px">{acc:.1f}%</span>
             </div>
-            <div style="background:rgba(25,45,85,.5);border-radius:8px;height:10px;overflow:hidden">
-                <div style="width:{min(acc,100):.1f}%;height:100%;
-                            background:linear-gradient(90deg,{bar_color}aa,{bar_color});
-                            border-radius:8px;box-shadow:0 0 16px {bar_color}77;
-                            transition:width .8s cubic-bezier(.22,1,.36,1)"></div>
+            <div style="font-size:16px; letter-spacing:0.1em">
+                {ascii_bar(acc)}
             </div>
         </div>""", unsafe_allow_html=True)
 
@@ -1081,26 +956,23 @@ if acc_result:
             correct_e= entry.get("predicted_correctly",False)
             if "error" in entry:
                 st.markdown(f'<div style="font-family:var(--font-mono);font-size:13px;'
-                            f'color:var(--danger);padding:8px 0">{fname}: {entry["error"]}</div>',
+                            f'color:var(--text);padding:8px 0">{fname}: {entry["error"]}</div>',
                             unsafe_allow_html=True)
                 continue
-            rb  = "var(--surface2)" if correct_e else "rgba(255,61,107,.06)"
-            rbo = "rgba(0,232,200,.2)" if correct_e else "rgba(255,61,107,.25)"
-            ic  = "var(--accent)" if correct_e else "var(--danger)"
+            rb  = "var(--surface)" if correct_e else "var(--bg-deep)"
             t3  = "  ·  ".join(f"{p['label']} <strong style='color:var(--text)'>{p['confidence']:.0f}%</strong>"
                                 for p in top3e)
             gt_str = ", ".join(gt) if isinstance(gt,list) else str(gt)
             st.markdown(f"""
-            <div style="background:{rb};border:1px solid {rbo};border-radius:14px;
-                        padding:16px 22px;margin-bottom:10px;backdrop-filter:blur(12px)">
+            <div style="background:{rb};border:1px solid var(--border);border-radius:0px;
+                        padding:16px 22px;margin-bottom:10px">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-                    <span style="color:{ic};font-weight:700;font-size:16px;
-                                 {'text-shadow:0 0 10px rgba(0,232,200,.5)' if correct_e else ''}">
-                        {'✓' if correct_e else '✗'}
+                    <span style="color:var(--accent);font-weight:700;font-size:16px">
+                        {'[OK]' if correct_e else '[ERR]'}
                     </span>
                     <strong style="color:var(--text);font-size:14px;font-family:var(--font-mono)">{fname}</strong>
-                    <span style="margin-left:auto;color:{ic};font-weight:700;font-size:14px">
-                        {max_conf:.1f}% on GT
+                    <span style="margin-left:auto;color:var(--text);font-weight:700;font-size:14px">
+                        {max_conf:.1f}% GT CONF
                     </span>
                 </div>
                 <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted);

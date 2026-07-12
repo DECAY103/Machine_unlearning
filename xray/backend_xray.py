@@ -8,6 +8,7 @@ import base64
 import hashlib
 import modal
 
+# create image definition
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
@@ -35,21 +36,24 @@ image = (
     )
 )
 
+# define volumes
 volume       = modal.Volume.from_name("sisa",             create_if_missing=True)
 data_volume  = modal.Volume.from_name("sisa-checkpoints", create_if_missing=True)
 
-# Mount points
+# mount points
 CHECKPOINT_DIR = "/checkpoints"   # sisa volume mounted here
 DATA_MOUNT_DIR = "/sisa-data"     # sisa-checkpoints volume mounted here
 
-# Model artefacts live directly in the sisa volume root
+# model artefacts live directly in the sisa volume root
 MODEL_DIR = "/checkpoints"
 
-# Raw data (CSV + images) live in the sisa-checkpoints volume root
+# raw data (CSV + images) live in the sisa-checkpoints volume root
 DATA_DIR = "/sisa-data"
 
+# initialize modal app
 app = modal.App("sisa-unlearn", image=image)
 
+# global configurations
 CONFIG = {
     "num_shards":         5,
     "slices_per_shard":   4,
@@ -66,6 +70,7 @@ CONFIG = {
     "preview_class_id":   2,
 }
 
+# class label mappings
 LABELS_MAP = {
     "Atelectasis": 0, "Cardiomegaly": 1, "Effusion": 2,  "Infiltration": 3,
     "Mass": 4,        "Nodule": 5,       "Pneumonia": 6, "Pneumothorax": 7,
@@ -74,17 +79,22 @@ LABELS_MAP = {
 }
 ID_TO_LABEL = {v: k for k, v in LABELS_MAP.items()}
 
+# no finding class index
 NO_FINDING_IDX = LABELS_MAP["No Finding"]
 
+# image normalization stats
 _IMG_MEAN = [0.485, 0.456, 0.406]
 _IMG_STD  = [0.229, 0.224, 0.225]
 
+# cpu workers for loader
 _NUM_WORKERS = min(4, os.cpu_count() or 1)
 
 
+# compute sha256
 def _sha256_str(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
+# extract patient id from image filename
 def _get_pid(img_id: str) -> int:
     base = os.path.splitext(img_id)[0]
     try:
@@ -93,15 +103,19 @@ def _get_pid(img_id: str) -> int:
         return -1
 
 
+# merkle tree class for dataset verification
 class MerkleTree:
+    # constructor
     def __init__(self):
         self.leaves: dict = {}
         self.root: str | None = None
 
+    # add leaf to tree
     def add_leaf(self, img_id: str, img_hash: str, salt: str):
         self.leaves[img_id] = {"hash": img_hash, "salt": salt, "pid": _get_pid(img_id)}
         self._recompute()
 
+    # remove leaf from tree
     def remove_leaf(self, img_id: str) -> bool:
         if img_id not in self.leaves:
             return False
@@ -109,14 +123,17 @@ class MerkleTree:
         self._recompute()
         return True
 
+    # dict conversion
     def to_dict(self) -> dict:
         return {"leaves": self.leaves, "root": self.root}
 
+    # save tree to disk
     def save(self, path: str):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w") as f:
             json.dump(self.to_dict(), f, indent=2)
 
+    # load tree from disk
     @classmethod
     def load(cls, path: str) -> "MerkleTree":
         with open(path) as f:
@@ -126,6 +143,7 @@ class MerkleTree:
         mt.root   = d["root"]
         return mt
 
+    # recompute merkle tree root hash
     def _recompute(self):
         if not self.leaves:
             self.root = None
@@ -138,6 +156,7 @@ class MerkleTree:
         self.root = layer[0]
 
 
+# infer unet architecture from saved checkpoint state dict
 def _infer_unet_arch(sd: dict) -> dict:
     lpb = 0
     while f"down_blocks.0.resnets.{lpb}.conv1.weight" in sd:
@@ -169,6 +188,7 @@ def _infer_unet_arch(sd: dict) -> dict:
     }
 
 
+# build diffusion model instance
 def _build_diffusion_model(arch: dict):
     from diffusers import UNet2DModel
     return UNet2DModel(
@@ -181,6 +201,7 @@ def _build_diffusion_model(arch: dict):
     )
 
 
+# load diffusion checkpoint safely
 def _load_diffusion_safe(path: str, device: str, lr: float = 1e-4):
     import torch
     ckpt      = torch.load(path, map_location=device, weights_only=False)
@@ -192,6 +213,7 @@ def _load_diffusion_safe(path: str, device: str, lr: float = 1e-4):
     return model, optimizer, ckpt
 
 
+# save diffusion model checkpoint
 def _save_diffusion_ckpt(model, optimizer, meta: dict, path: str):
     import torch
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -210,21 +232,25 @@ def _save_diffusion_ckpt(model, optimizer, meta: dict, path: str):
     }, path)
 
 
+# build resnet18 classifier model
 def _build_classifier(num_classes: int = 15):
     import torch.nn as nn
     from torchvision.models import resnet18
 
     class _Clf(nn.Module):
+        # constructor
         def __init__(self):
             super().__init__()
             b = resnet18(weights="IMAGENET1K_V1")
             b.fc = nn.Sequential(nn.Dropout(0.5), nn.Linear(b.fc.in_features, num_classes))
             self.net = b
+        # forward pass
         def forward(self, x): return self.net(x)
 
     return _Clf()
 
 
+# load classifier checkpoint safely
 def _load_classifier_safe(model, optimizer, path: str, device: str):
     import torch
     try:
@@ -256,6 +282,7 @@ def _load_classifier_safe(model, optimizer, path: str, device: str):
         return None
 
 
+# save classifier model checkpoint
 def _save_classifier_ckpt(model, optimizer, epoch: int, path: str):
     import torch
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -266,6 +293,7 @@ def _save_classifier_ckpt(model, optimizer, epoch: int, path: str):
     }, path)
 
 
+# load precalculated classifier thresholds
 def _load_thresholds() -> "list[float]":
     import numpy as np
     thresh_path = os.path.join(MODEL_DIR, "classifier_thresholds.npy")
@@ -277,6 +305,7 @@ def _load_thresholds() -> "list[float]":
     return [0.5] * CONFIG["num_classes"]
 
 
+# load label database from csv
 def _load_label_csv() -> "dict[str, str]":
     import pandas as pd
 
@@ -314,10 +343,12 @@ def _load_label_csv() -> "dict[str, str]":
         return {}
 
 
+# extract file base name safely
 def _posix_basename(path: str) -> str:
     return os.path.basename(path.replace("\\", "/"))
 
 
+# resolve local or mounted image path
 def _resolve_image_path(path: str, previews_dir: str | None = None) -> str | None:
     if os.path.exists(path):
         return path
@@ -326,14 +357,14 @@ def _resolve_image_path(path: str, previews_dir: str | None = None) -> str | Non
     if not basename:
         return None
 
-    # Primary: images live in sisa-checkpoints/data/
+    # primary: images live in sisa-checkpoints/data/
     for data_dir in (DATA_DIR, os.path.join(DATA_DIR, "data")):
         candidate = os.path.join(data_dir, basename)
         if os.path.exists(candidate):
             print(f"[INFO] _resolve_image_path: resolved '{basename}' via {data_dir}/")
             return candidate
 
-    # Fallback: legacy CHECKPOINT_DIR/data/ layout
+    # fallback: legacy CHECKPOINT_DIR/data/ layout
     data_candidate = os.path.join(CHECKPOINT_DIR, "data", basename)
     if os.path.exists(data_candidate):
         print(f"[INFO] _resolve_image_path: resolved '{basename}' via CHECKPOINT_DIR/data/")
@@ -351,6 +382,7 @@ def _resolve_image_path(path: str, previews_dir: str | None = None) -> str | Non
     return None
 
 
+# build diffusion model loader
 def _make_diffusion_loader(slice_data, batch_size):
     import torch
     from torch.utils.data import Dataset, DataLoader
@@ -358,6 +390,7 @@ def _make_diffusion_loader(slice_data, batch_size):
     from torchvision.io import read_image
 
     class DS(Dataset):
+        # constructor
         def __init__(self, md):
             self.md = md
             self.tf = transforms.Compose([
@@ -367,7 +400,9 @@ def _make_diffusion_loader(slice_data, batch_size):
                 transforms.ToTensor(),
                 transforms.Normalize([0.5], [0.5]),
             ])
+        # size of dataset
         def __len__(self): return len(self.md)
+        # get image and class id
         def __getitem__(self, i):
             path, label_str = self.md[i]
             resolved = _resolve_image_path(path)
@@ -385,6 +420,7 @@ def _make_diffusion_loader(slice_data, batch_size):
     )
 
 
+# build classifier model loader
 def _make_clf_loader(slice_data, batch_size):
     import torch
     from torch.utils.data import Dataset, DataLoader
@@ -394,6 +430,7 @@ def _make_clf_loader(slice_data, batch_size):
     CLF = 224
 
     class DS(Dataset):
+        # constructor
         def __init__(self, md):
             self.md = md
             self.tf = transforms.Compose([
@@ -403,7 +440,9 @@ def _make_clf_loader(slice_data, batch_size):
                 transforms.ToTensor(),
                 transforms.Normalize(_IMG_MEAN, _IMG_STD),
             ])
+        # size of dataset
         def __len__(self): return len(self.md)
+        # get image and targets
         def __getitem__(self, i):
             path, label_str = self.md[i]
             resolved = _resolve_image_path(path)
@@ -424,6 +463,7 @@ def _make_clf_loader(slice_data, batch_size):
     )
 
 
+# score images before deletion
 def _score_images_before_deletion(
     image_paths: list[tuple[str, str]],
     clf_model,
@@ -526,6 +566,7 @@ def _score_images_before_deletion(
     return results
 
 
+# classify a single PIL image
 def _classify_pil_image(pil_img, clf_model, device: str, thresholds: list[float]) -> dict:
     import torch
     import numpy as np
@@ -574,6 +615,7 @@ def _classify_pil_image(pil_img, clf_model, device: str, thresholds: list[float]
     }
 
 
+# load default ensemble or model checkpoint
 def _load_default_clf(device: str):
     import torch
     import re
@@ -617,20 +659,24 @@ def _load_default_clf(device: str):
         return clf
 
     class SISAEnsemble(torch.nn.Module):
+        # constructor
         def __init__(self, models):
             super().__init__()
             self.models = torch.nn.ModuleList(models)
 
+        # forward pass
         def forward(self, x):
             probs      = [torch.sigmoid(m(x)) for m in self.models]
             mean_probs = torch.mean(torch.stack(probs), dim=0)
             mean_probs = torch.clamp(mean_probs, 1e-7, 1.0 - 1e-7)
+            # return logits
             return torch.log(mean_probs / (1.0 - mean_probs))
 
     print(f"[INFO] _load_default_clf: built SISA ensemble from {len(models)} shard(s)")
     return SISAEnsemble(models).to(device)
 
 
+# placeholder to compute forget set loss
 def _compute_forget_set_loss(
     forget_set: list[tuple[str, str]],
     retain_set: list[tuple[str, str]],
@@ -638,10 +684,7 @@ def _compute_forget_set_loss(
     diff_model,
     device: str,
 ) -> dict:
-    # placeholder: compute MSE / diffusion loss for the forget set,
-    # retain set, and holdout set to verify the unlearning signal.
-    # before unlearning the forget-set loss should be lower (more "familiar")
-    # than the holdout; after unlearning it should rise to match the holdout.
+    # placeholder loss values
     forget_loss  = None
     retain_loss  = None
     holdout_loss = None
@@ -652,6 +695,7 @@ def _compute_forget_set_loss(
     }
 
 
+# unlearner helper class
 class SISAUnlearner:
     MAPPER_FILE   = os.path.join(MODEL_DIR, "mapper.json")
     MERKLE_FILE   = os.path.join(MODEL_DIR, "merkle_tree.json")
@@ -661,6 +705,7 @@ class SISAUnlearner:
     PREVIEWS_DIR  = os.path.join(MODEL_DIR, "previews")
     REPORT_FILE   = os.path.join(MODEL_DIR, "unlearn_report.json")
 
+    # constructor
     def __init__(self, device: str):
         self.device = device
 
@@ -699,12 +744,41 @@ class SISAUnlearner:
         self.thresholds = _load_thresholds()
         os.makedirs(self.PREVIEWS_DIR, exist_ok=True)
 
+        # compute class alphas with default fallback
+        try:
+            # Collect all train samples to compute class alphas
+            all_train_samples = []
+            for s in self.shards:
+                all_train_samples.extend(s)
+            
+            if all_train_samples:
+                import numpy as np
+                counts = np.zeros(CONFIG["num_classes"])
+                for _, label_str in all_train_samples:
+                    for c in label_str.split("|"):
+                        c = c.strip()
+                        if c in LABELS_MAP:
+                            counts[LABELS_MAP[c]] += 1.0
+                pos_rate = counts / max(len(all_train_samples), 1)
+                pos_rate = np.clip(pos_rate, 1e-4, 1.0 - 1e-4)
+                self.alphas = (1.0 - pos_rate).tolist()
+                for name, a in zip(LABELS_MAP.keys(), self.alphas):
+                    print(f"[INFO] SISAUnlearner: class {name} alpha = {a:.4f}")
+            else:
+                self.alphas = 0.25 # default fallback
+        except Exception as e:
+            print(f"[WARNING] SISAUnlearner: failed to compute alphas ({e}) - using default 0.25")
+            self.alphas = 0.25 # default fallback
+
+    # get diffusion slice checkpoint path
     def _diff_slice_path(self, s: int, sl: int) -> str:
         return os.path.join(MODEL_DIR, f"shard{s}_slice{sl}.pt")
 
+    # get classifier slice checkpoint path
     def _clf_slice_path(self, s: int, sl: int) -> str:
         return os.path.join(MODEL_DIR, f"clf_shard{s}_slice{sl}.pt")
 
+    # find latest diffusion checkpoint file
     def _latest_diffusion_ckpt(self) -> str | None:
         pts = [
             os.path.join(MODEL_DIR, f)
@@ -715,6 +789,7 @@ class SISAUnlearner:
         ]
         return max(pts, key=os.path.getmtime) if pts else None
 
+    # retrain a specific diffusion slice
     def _retrain_diff_slice(self, s: int, sl: int, data: list, model, opt):
         import torch
         import torch.nn.functional as F
@@ -757,15 +832,56 @@ class SISAUnlearner:
         _save_diffusion_ckpt(model, opt, {"shard": s, "slice": sl},
                               self._diff_slice_path(s, sl))
 
+    # retrain a specific classifier slice
     def _retrain_clf_slice(self, s: int, sl: int, data: list, model, opt):
         import torch
         import torch.nn as nn
+        import numpy as np
 
         if not data:
             return
 
+        # FocalLossWithLogits implementation matching local benchmark
+        class FocalLossWithLogits(nn.Module):
+            # constructor
+            def __init__(self, alpha=0.25, gamma=2.0, reduction='mean'):
+                super().__init__()
+                self.alpha = alpha
+                self.gamma = gamma
+                self.reduction = reduction
+
+            # forward pass
+            def forward(self, logits, targets):
+                logits = logits.float()
+                targets = targets.float()
+                # sigmoid layer
+                probs = torch.sigmoid(logits)
+                probs = torch.clamp(probs, 1e-7, 1.0 - 1e-7)
+                # binary cross entropy
+                bce_loss = -targets * torch.log(probs) - (1.0 - targets) * torch.log(1.0 - probs)
+                # p_t is the probability of the correct class
+                p_t = probs * targets + (1.0 - probs) * (1.0 - targets)
+                # focal weight
+                focal_weight = (1.0 - p_t) ** self.gamma
+                loss = focal_weight * bce_loss
+
+                if self.alpha is not None:
+                    if isinstance(self.alpha, (list, np.ndarray, torch.Tensor)):
+                        alpha_tensor = torch.as_tensor(self.alpha, dtype=logits.dtype, device=logits.device)
+                        alpha_weight = alpha_tensor * targets + (1.0 - alpha_tensor) * (1.0 - targets)
+                        loss = alpha_weight * loss
+                    elif self.alpha >= 0:
+                        alpha_weight = self.alpha * targets + (1.0 - self.alpha) * (1.0 - targets)
+                        loss = alpha_weight * loss
+
+                if self.reduction == 'mean': # mean is common
+                    return loss.mean()
+                elif self.reduction == 'sum':
+                    return loss.sum()
+                return loss
+
         loader    = _make_clf_loader(data, CONFIG["batch_size"])
-        criterion = nn.BCEWithLogitsLoss()
+        criterion = FocalLossWithLogits(alpha=self.alphas)
         scaler    = torch.amp.GradScaler("cuda")
         model.train()
 
@@ -779,15 +895,18 @@ class SISAUnlearner:
                     continue
                 imgs = imgs.to(self.device, non_blocking=True)
                 lbls = lbls.to(self.device, non_blocking=True)
+                # clear prev batch weights
                 opt.zero_grad(set_to_none=True)
                 with torch.amp.autocast("cuda"):
                     loss = criterion(model(imgs), lbls)
+                # backpass
                 scaler.scale(loss).backward()
                 scaler.step(opt)
                 scaler.update()
 
         _save_classifier_ckpt(model, opt, sl, self._clf_slice_path(s, sl))
 
+    # unlearn a list of images
     def unlearn(self, image_ids: list[str], image_b64_map: dict | None = None) -> dict:
         import torch
 
@@ -1014,6 +1133,7 @@ class SISAUnlearner:
         return report
 
 
+# run unlearning endpoint via modal
 @app.function(
     volumes={CHECKPOINT_DIR: volume, DATA_MOUNT_DIR: data_volume},
     gpu="T4",
@@ -1029,6 +1149,7 @@ def run_unlearn(image_ids: list[str]) -> dict:
     return report
 
 
+# unlearning fast api endpoint
 @app.function(
     volumes={CHECKPOINT_DIR: volume, DATA_MOUNT_DIR: data_volume},
     gpu="T4",
@@ -1051,6 +1172,7 @@ def unlearn_endpoint(body: dict) -> dict:
     return report
 
 
+# classify image fast api endpoint
 @app.function(
     volumes={CHECKPOINT_DIR: volume, DATA_MOUNT_DIR: data_volume},
     gpu="T4",
@@ -1089,6 +1211,7 @@ def classify_endpoint(body: dict) -> dict:
     return result
 
 
+# calculate accuracy fast api endpoint
 @app.function(
     volumes={CHECKPOINT_DIR: volume, DATA_MOUNT_DIR: data_volume},
     gpu="T4",
@@ -1219,6 +1342,7 @@ def accuracy_endpoint(body: dict) -> dict:
     }
 
 
+# local entrypoint execution helper
 @app.local_entrypoint()
 def main(image_ids: str = ""):
     ids = [x.strip() for x in image_ids.split(",") if x.strip()]

@@ -1,120 +1,103 @@
-# SISA: Machine Unlearning Console
+# SISA: Distributed Machine Unlearning Suite
 
-A full-stack AI platform for selectively removing data from trained models using the **SISA (Sharded, Isolated, Sliced, and Aggregated)** framework. The system is applied to **chest X-ray classification**, enabling compliance with the “right to be forgotten” while preserving overall model performance.
+A comprehensive framework implementing **SISA (Sharded, Isolated, Sliced, and Aggregated)** unlearning. This repository applies SISA to two medical workloads—**Chest X-Ray Classification** and **Clinical Patient Readmission**—enabling compliance with the "Right to be Forgotten" (GDPR/HIPAA) by retraining only the subset of models affected by unlearn requests.
 
-## Overview
+---
 
-Conventional retraining is computationally expensive. This system implements SISA by partitioning the dataset into independent shards and slices. When an unlearning request occurs, only the affected shard slices are retrained, significantly reducing compute overhead.
+## Directory Structure
 
-### Key Features
+The repository is organized by workload:
 
-- **Selective Unlearning**  
-  Remove specific image IDs and validate removal using a *Forget Score* (mean confidence drop).
+```
+.
+├── xray/                             # Chest X-Ray Classification SISA
+│   ├── app_xray.py                   # Streamlit Frontend (Terminal CLI Style)
+│   └── backend_xray.py               # Modal Serverless GPU Backend (SISA + Focal Loss)
+├── readmission/                      # Clinical Readmission Tabular SISA
+│   ├── streamlit_readmission.py      # Streamlit Frontend
+│   └── backend_readdmission.py       # Modal Serverless Backend (Tabular MLP SISA)
+├── local_resnet_training.py          # Local ResNet-18 Training & Cryptographic Setup
+├── local_densenet_training.py        # Local DenseNet-121 Training & Benchmarking
+├── requirements.txt                  # Python dependencies
+└── README.md                         # This file
+```
 
-- **Ensemble Classification**  
-  Perform real-time inference using an ensemble of ResNet-18 models.
+---
 
-- **Batch Evaluation**  
-  Evaluate accuracy across datasets to ensure global performance stability after unlearning.
+## 1. DenseNet-121 Local Benchmark (`local_densenet_training.py`)
 
-- **Proof of Unlearning**  
-  Uses Merkle root hash updates to verify that data has been removed.
+The original local benchmark evaluates SISA unlearning efficiency using a **DenseNet-121** model architecture.
 
-## Technical Architecture
+* **Model Configuration**: Uses a pre-trained `densenet121` backbone adapted to predict 15 multi-label chest disease classes.
+* **SISA Partitioning**:
+  * Divides the training dataset into $S$ independent shards (default: 5) and further into $U$ slices per shard (default: 4).
+  * Shards ensure data isolation (removing an image only requires retraining its specific shard).
+  * Slices ensure incremental training (retraining starts from the slice before the removed image was introduced).
+* **Threshold Calibration**:
+  * Evaluates validation set performance to calculate the optimal decision threshold for each of the 15 classes.
+  * Outputs the calculated thresholds as `classifier_thresholds.npy` to guide multi-label prediction boundaries.
+* **Metrics**: Benchmarks the global accuracy vs. the unlearning execution time across progressive unlearn rounds.
 
-The system is divided into a frontend interface and a GPU-based backend:
+---
 
-- **Frontend**: Streamlit-based UI with custom styling and animations
-- **Backend**: Modal-powered services running on T4 GPUs
-- **Frameworks**: PyTorch, Torchvision, Diffusers, Scikit-learn
+## 2. ResNet-18 Local Training (`local_resnet_training.py`)
 
-### SISA Configuration
+Designed to train a lighter **ResNet-18** classification model locally and initialize the required metadata mapping before cloud deployment.
 
-Defined in `backend_1.py`:
+* **Architecture**: A pre-trained `resnet18` backbone modified with a Dropout and Linear head predicting 15 labels. Weights are saved in a dictionary mapping structure (`net.conv1.weight`, etc.) to match the expected loader in the cloud backend.
+* **Cryptographic Asset Generation**:
+  * **`mapper.json`**: Automatically registers every training image filename to its assigned SISA shard and slice.
+  * **`merkle_tree.json`**: Builds a secure Merkle tree using SHA-256 hashes of image contents salted with unique random keys. This tree serves as cryptographic proof that the dataset has been altered post-unlearning.
+* **Calibration**: Computes validation set predictions and saves label decision boundaries to `classifier_thresholds.npy`.
+* **SISA State Save**: Checkpoints are formatted as PyTorch state dictionaries containing the model state, optimizer state, and epoch counters.
 
-- Shards: 5
-- Slices per shard: 4
-- Model: ResNet-18 (classification), UNet2D (diffusion verification)
+---
 
-## Forget Score
+## 3. Serverless X-Ray Backend & CLI Frontend (`xray/`)
 
-The Forget Score measures how effectively the model has unlearned specific data:
+* **Modal GPU Backend (`xray/backend_xray.py`)**:
+  * Orchestrated on Modal using GPU-accelerated serverless workers.
+  * Implements **Focal Loss with Logits** (`FocalLossWithLogits`) inside the slice retraining loop to handle class imbalance dynamically (calculating class $\alpha$ weights with a fallback default of `0.25`).
+  * Features three endpoints: `/classify_endpoint` (inference), `/unlearn_endpoint` (SISA slice retraining), and `/accuracy_endpoint` (validation).
+* **Terminal CLI Frontend (`xray/app_xray.py`)**:
+  * Streamlit application featuring a retro-styled phosphor green CRT theme.
+  * Displays real-time Merkle Root before/after transitions, visual SISA shard retrain grids, and custom ASCII progress bars.
 
-$$
-\text{Forget Score} = \frac{1}{N} \sum_{i=1}^{N} \left(C_{\text{before}} - C_{\text{after}}\right)
-$$
+---
 
-- `C`: confidence of the ground-truth label
-- A score greater than **10 percentage points** typically indicates successful unlearning
+## 4. Patient Readmission Tabular SISA (`readmission/`)
+
+Applies SISA machine unlearning to tabular electronic health records (EHR) predicting diabetic patient readmission.
+
+* **MLP Model**: Uses a PyTorch Multi-Layer Perceptron (MLP) trained on processed patient features.
+* **Tabular Unlearning**: Patient records (`encounter_id`) are erased by locating their shard/slice, stripping them from the training source CSV, and retraining the sub-networks.
+* **Verification**: Shows the corresponding Merkle tree update and registers confidence changes in classification.
+
+---
 
 ## Setup and Deployment
 
-### Backend (Modal)
-
-1. Create an account on Modal.
-2. Run:
-
+### 1. Requirements
+Install the local Python packages:
 ```bash
-modal deploy backend_1.py
-````
-
-This generates three endpoints:
-
-* `classify`
-* `unlearn`
-* `accuracy`
-
-### Frontend (Streamlit)
-
-1. Push the repository to GitHub.
-2. Connect it to Streamlit Community Cloud.
-3. Add the following in the Secrets configuration:
-
-```toml
-CLASSIFY_URL = "your_modal_classify_url"
-UNLEARN_URL = "your_modal_unlearn_url"
-ACCURACY_URL = "your_modal_accuracy_url"
+pip install -r requirements.txt
 ```
 
-## Repository Structure
-
-* `app.py` — Streamlit dashboard logic
-* `backend_1.py` — SISA pipeline and Modal endpoints
-* `requirements.txt` — UI dependencies
-* `.streamlit/config.toml` — theme configuration
-
-Created as part of an ethical AI research effort focused on data privacy and machine unlearning.
-
-
-#  Ethical AI: SISA Console
-
-A high-trust, distributed machine learning dashboard implementing the **SISA (Sharded, Isolated, Sliced, and Aggregated)** framework. This system allows for strict compliance with the "Right to be Forgotten" (e.g., GDPR, HIPAA) by enabling targeted machine unlearning on healthcare datasets without retraining the entire model from scratch.
-
-# Key Features
-
-* **Secure Unlearning Protocol:** Completely purges specific patient records (`encounter_id`) from the trained neural network ensemble in seconds.
-* **Empirical Verification:** Proves data deletion visually by displaying real-time Merkle Root hash updates and tracking the drop in predictive confidence for the unlearned record.
-* **Diagnostic Analysis:** A clinical entry form to run real-time inference against the aggregated SISA model cluster.
-* **System Database Explorer:** An interactive tabular explorer to browse active patient records and select targets for unlearning.
-* **Serverless GPU Backend:** Powered by Modal, allowing for massively parallelized training and instantaneous API endpoints for inference and unlearning.
-
-# Architecture
-
-This project is split into a decoupled frontend and backend:
-
-1.  **The Frontend (`app.py`):** Built with **Streamlit**. Features a custom-styled, dark-mode cyberpunk/enterprise interface. It handles user inputs, renders empirical proofs, and communicates with the backend via REST.
-2.  **The Backend (`modal_tabular_sisa.py`):** Built with **Modal** and **PyTorch**. It manages a shared volume for the dataset, tracks the Merkle tree, handles the SISA distributed training logic, and serves the Fastapi endpoints.
-
-# Prerequisites
-
-Before you begin, ensure you have the following installed:
-* Python 3.9+
-* A [Modal](https://modal.com/) account (for serverless GPU execution).
-* A `diabetic_data.csv` dataset placed in the root of your project directory.
-
-# Installation & Deployment
-
-### 1. Clone the repository
+### 2. Run Local Training & Pre-calculation
+Prepare checkpoints and cryptographic mapping logs:
 ```bash
-git clone <your-repo-url>
-cd sisa-project
+python local_resnet_training.py --epochs 5 --shards 5 --slices 4
+```
+
+### 3. Deploy Modal Backend
+Deploy your preferred backend (e.g. X-Ray SISA):
+```bash
+modal deploy xray/backend_xray.py
+```
+
+### 4. Run Streamlit Client
+Start the Streamlit dashboard locally:
+```bash
+streamlit run xray/app_xray.py
+```
+*(Ensure `.streamlit/secrets.toml` is configured with the deployed Modal endpoint URLs).*
